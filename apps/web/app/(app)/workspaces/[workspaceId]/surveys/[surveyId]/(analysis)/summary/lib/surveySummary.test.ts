@@ -225,6 +225,48 @@ describe("getSurveySummaryMeta", () => {
     expect(meta.ttcAverage).toBe(0);
   });
 
+  test("averages Time to Complete over completed responses only, ignoring partial responses", () => {
+    const responses: TSummaryResponse[] = [
+      { ...mockResponses[0] }, // finished, 100
+      { ...mockResponses[1] }, // finished, 150
+      { ...mockResponses[2], ttc: { q1: 10, _total: 10 } }, // partial: must not pull the average down
+    ];
+
+    const meta = getSurveySummaryMeta(mockBaseSurvey, responses, 10, mockQuotas);
+    expect(meta.completedResponses).toBe(2);
+    expect(meta.ttcAverage).toBe(125); // (100+150)/2, the partial 10 is excluded
+  });
+
+  test("reports no Time to Complete when no response is completed", () => {
+    const responses: TSummaryResponse[] = [
+      { ...mockResponses[2], id: "partial1", ttc: { q1: 3040, _total: 3040 } },
+      { ...mockResponses[2], id: "partial2", ttc: { q1: 1000, _total: 1000 } },
+    ];
+
+    const meta = getSurveySummaryMeta(mockBaseSurvey, responses, 10, mockQuotas);
+    expect(meta.totalResponses).toBe(2);
+    expect(meta.completedResponses).toBe(0);
+    // 0 is what the Summary card renders as "-".
+    expect(meta.ttcAverage).toBe(0);
+  });
+
+  test("ignores completed responses without usable timing instead of diluting the average", () => {
+    const responses: TSummaryResponse[] = [
+      { ...mockResponses[0], id: "finished-no-ttc", ttc: {} },
+      { ...mockResponses[0], id: "finished-zero-ttc", ttc: { q1: 0, _total: 0 } },
+      { ...mockResponses[0], id: "finished-with-ttc", ttc: { q1: 200, _total: 200 } },
+      { ...mockResponses[2], id: "partial-with-ttc", ttc: { q1: 50, _total: 50 } },
+    ];
+
+    const meta = getSurveySummaryMeta(mockBaseSurvey, responses, 10, mockQuotas);
+    expect(meta.completedResponses).toBe(3);
+    expect(meta.ttcAverage).toBe(200);
+
+    const noUsableTiming = getSurveySummaryMeta(mockBaseSurvey, responses.slice(0, 2), 10, mockQuotas);
+    expect(noUsableTiming.completedResponses).toBe(2);
+    expect(noUsableTiming.ttcAverage).toBe(0);
+  });
+
   test("uses block-level TTC to avoid multiplying by number of elements", () => {
     const surveyWithOneBlockThreeElements: TSurvey = {
       ...mockBaseSurvey,
